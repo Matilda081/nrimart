@@ -5,12 +5,16 @@ import prisma from "@/lib/prisma";
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  console.info("[NriMart Webhook] Request received from Flutterwave.");
+
   try {
-    // 1. Check that the request came from Flutterwave.
+    // 1. Authenticate the webhook request.
     const receivedHash = request.headers.get("verif-hash");
     const secretHash = process.env.FLW_SECRET_HASH;
 
     if (!receivedHash || !secretHash) {
+      console.error("[NriMart Webhook] Missing webhook signature or secret.");
+
       return NextResponse.json(
         { message: "Unauthorized webhook request." },
         { status: 401 }
@@ -24,17 +28,24 @@ export async function POST(request: Request) {
       receivedBuffer.length !== secretBuffer.length ||
       !timingSafeEqual(receivedBuffer, secretBuffer)
     ) {
+      console.error("[NriMart Webhook] Invalid webhook signature.");
+
       return NextResponse.json(
         { message: "Invalid webhook signature." },
         { status: 401 }
       );
     }
 
-    // 2. Read the webhook information.
+    console.info("[NriMart Webhook] Signature verified.");
+
+    // 2. Read the webhook event.
     const webhook = await request.json();
 
-    // We only need to process completed payment events.
+    console.info("[NriMart Webhook] Event received:", webhook.event);
+
     if (webhook.event !== "charge.completed") {
+      console.info("[NriMart Webhook] Event ignored:", webhook.event);
+
       return NextResponse.json(
         { message: "Event received and ignored." },
         { status: 200 }
@@ -44,14 +55,21 @@ export async function POST(request: Request) {
     const transactionId = webhook.data?.id;
     const txRef = webhook.data?.tx_ref;
 
+    console.info("[NriMart Webhook] Transaction details:", {
+      transactionId,
+      hasTxRef: Boolean(txRef),
+    });
+
     if (!transactionId || !txRef) {
+      console.error("[NriMart Webhook] Transaction information is missing.");
+
       return NextResponse.json(
         { message: "Transaction information is missing." },
         { status: 400 }
       );
     }
 
-    // 3. Find the payment using its unique transaction reference.
+    // 3. Find the corresponding NriMart payment.
     const payment = await prisma.payment.findUnique({
       where: {
         txRef: String(txRef),
@@ -62,18 +80,24 @@ export async function POST(request: Request) {
     });
 
     if (!payment) {
+      console.error("[NriMart Webhook] Payment record not found.");
+
       return NextResponse.json(
         { message: "Payment record not found. Event ignored." },
         { status: 200 }
       );
     }
 
+    console.info("[NriMart Webhook] Payment record found:", {
+      paymentId: payment.id,
+      paymentStatus: payment.status,
+    });
+
     // 4. Verify the transaction directly with Flutterwave.
-    // Never rely only on the information in the webhook.
     const flutterwaveSecret = process.env.FLUTTER_WAVE_SECRET;
 
     if (!flutterwaveSecret) {
-      console.error("FLUTTER_WAVE_SECRET is missing.");
+      console.error("[NriMart Webhook] Flutterwave API secret is missing.");
 
       return NextResponse.json(
         { message: "Payment verification is not configured." },
@@ -95,11 +119,14 @@ export async function POST(request: Request) {
 
     const verificationResult = await verificationResponse.json();
 
+    console.info("[NriMart Webhook] Flutterwave verification response:", {
+      httpStatus: verificationResponse.status,
+      responseStatus: verificationResult.status,
+      transactionStatus: verificationResult.data?.status,
+    });
+
     if (!verificationResponse.ok) {
-      console.error(
-        "Flutterwave verification failed:",
-        verificationResult
-      );
+      console.error("[NriMart Webhook] Flutterwave verification failed.");
 
       return NextResponse.json(
         { message: "Could not verify the transaction." },
@@ -109,7 +136,7 @@ export async function POST(request: Request) {
 
     const transaction = verificationResult.data;
 
-    // 5. Confirm that the verified transaction matches our payment.
+    // 5. Confirm that the transaction matches our payment record.
     const isValidPayment =
       verificationResult.status === "success" &&
       transaction?.status === "successful" &&
@@ -120,7 +147,7 @@ export async function POST(request: Request) {
       Number(transaction.amount) >= Number(payment.amount);
 
     if (!isValidPayment) {
-      console.error("Flutterwave transaction did not pass verification.");
+      console.error("[NriMart Webhook] Transaction failed validation.");
 
       return NextResponse.json(
         { message: "Payment verification failed." },
@@ -128,9 +155,13 @@ export async function POST(request: Request) {
       );
     }
 
-    // 6. Update the payment and order together.
-    // This also makes repeated webhook notifications safe.
-    if (payment.status !== "PAID" || payment.order.paymentStatus !== "PAID") {
+    console.info("[NriMart Webhook] Transaction successfully verified.");
+
+    // 6. Update payment and order together.
+    if (
+      payment.status !== "PAID" ||
+      payment.order.paymentStatus !== "PAID"
+    ) {
       await prisma.$transaction([
         prisma.payment.update({
           where: {
@@ -153,14 +184,22 @@ export async function POST(request: Request) {
           },
         }),
       ]);
+
+      console.info("[NriMart Webhook] Payment and order updated.");
+    } else {
+      console.info(
+        "[NriMart Webhook] Payment was already confirmed. No duplicate update needed."
+      );
     }
+
+    console.info("[NriMart Webhook] Processing completed successfully.");
 
     return NextResponse.json(
       { message: "Webhook processed successfully." },
       { status: 200 }
     );
   } catch (error) {
-    console.error("Flutterwave webhook error:", error);
+    console.error("[NriMart Webhook] Processing error:", error);
 
     return NextResponse.json(
       { message: "An error occurred while processing the webhook." },
