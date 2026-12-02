@@ -15,7 +15,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
   providers: [
     Google,
     Credentials({
-  credentials: {
+    credentials: {
     email: {
       label: "Email",
       type: "email",
@@ -103,7 +103,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       session.user.name = token.name ?? null;
       session.user.email = token.email as string;
       session.user.image = token.picture as string | null;
-      session.user.role = token.role as "USER" | "ADMIN";
+      session.user.role = token.role as "USER" | "FARMER" | "ADMIN";
     }
 
     return session;

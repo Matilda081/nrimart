@@ -4,7 +4,7 @@
 // Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
 // Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
 
- generator client {
+generator client {
   provider      = "prisma-client-js"
   binaryTargets = ["native", "rhel-openssl-3.0.x"]
 }
@@ -16,7 +16,46 @@ datasource db {
 
 enum Role {
   USER
+  FARMER
   ADMIN
+}
+
+enum FarmerStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  INACTIVE
+}
+
+enum ProductStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PROCESSING
+  READY_FOR_DISPATCH
+  DISPATCHED
+  DELIVERED
+  CANCELLED
+}
+
+enum DeliveryStatus {
+  PENDING
+  NOT_DISPATCHED
+  DISPATCHED
+  IN_TRANSIT
+  DELIVERED
 }
 
 model User {
@@ -31,6 +70,25 @@ model User {
   updatedAt     DateTime  @updatedAt
   accounts      Account[]
   session       Session[]
+  farmer        Farmer?
+  orders        Order[]
+}
+
+model Farmer {
+  id          String       @id @default(auto()) @map("_id") @db.ObjectId
+  userId      String?      @unique @db.ObjectId
+  name        String
+  phone       String
+  farmName    String?
+  location    String
+  description String?
+  status      FarmerStatus @default(PENDING)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  user       User?     @relation(fields: [userId], references: [id])
+  verifiedAt DateTime?
+  products   Product[]
 }
 
 model Account {
@@ -81,14 +139,104 @@ model PasswordResetToken {
 }
 
 model Product {
-  id          String   @id @default(auto()) @map("_id") @db.ObjectId
-  name        String
-  description String
-  price       Float
-  weight      String
-  image       String
-  stock       Int      @default(0)
-  isAvailable Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id              String           @id @default(auto()) @map("_id") @db.ObjectId
+  name            String
+  category        String?
+  description     String
+  image           String
+  isAvailable     Boolean          @default(true)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  farmerId        String?          @db.ObjectId
+  farmer          Farmer?          @relation(fields: [farmerId], references: [id])
+  status          ProductStatus    @default(PENDING)
+  isPublished     Boolean          @default(false)
+  rejectionReason String?
+  reviewedAt      DateTime?
+  publishedAt     DateTime?
+  variants        ProductVariant[]
+}
+
+model ProductVariant {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  productId String   @db.ObjectId
+  name      String
+  price     Float
+  stock     Int      @default(0)
+  product   Product  @relation(fields: [productId], references: [id])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Order {
+  id          String @id @default(auto()) @map("_id") @db.ObjectId
+  orderNumber String @unique
+
+  userId String @db.ObjectId
+  user   User   @relation(fields: [userId], references: [id])
+
+  customerName String
+  phone        String
+  email        String?
+  address      String
+  city         String
+  state        String
+  deliveryNote String?
+
+  subtotal    Float
+  deliveryFee Float @default(0)
+  total       Float
+
+  paymentStatus  PaymentStatus  @default(PENDING)
+  orderStatus    OrderStatus    @default(PENDING)
+  deliveryStatus DeliveryStatus @default(PENDING)
+
+  items OrderItem[]
+
+  payments Payment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model OrderItem {
+  id String @id @default(auto()) @map("_id") @db.ObjectId
+
+  orderId String @db.ObjectId
+  order   Order  @relation(fields: [orderId], references: [id])
+
+  productId String @db.ObjectId
+  variantId String @db.ObjectId
+
+  productName String
+  variantName String
+
+  price    Float
+  quantity Int
+  subtotal Float
+
+  createdAt DateTime @default(now())
+}
+
+model Payment {
+  id String @id @default(auto()) @map("_id") @db.ObjectId
+
+  orderId String @db.ObjectId
+  order   Order  @relation(fields: [orderId], references: [id])
+
+  txRef String @unique
+
+  flwTransactionId String?
+
+  amount   Float
+  currency String @default("NGN")
+
+  status PaymentStatus @default(PENDING)
+
+  paymentLink String?
+
+  verifiedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }

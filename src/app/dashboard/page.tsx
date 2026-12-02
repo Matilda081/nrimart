@@ -15,9 +15,14 @@ import {
 export default async function DashboardPage() {
   const session = await auth();
 
-  // Protect dashboard
+  // Check if user is logged in
   if (!session?.user) {
     redirect("/login");
+  }
+
+  //Check if user is an admin
+  if(session.user.role !== "ADMIN") {
+    redirect("/");
   }
 
   const name = session.user.name || "NriMart Customer";

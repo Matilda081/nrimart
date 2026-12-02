@@ -4,14 +4,15 @@ type Context = {
   params: Promise<{ id: string }>;
 };
 
-// UPDATE PRODUCT
-export async function PUT(
+// GET ONE PUBLISHED PRODUCT FOR THE STOREFRONT
+export async function GET(
   request: Request,
   { params }: Context
 ) {
   try {
     const { id } = await params;
 
+    // Validate the product ID
     if (!/^[a-f\d]{24}$/i.test(id)) {
       return Response.json(
         { message: "Invalid product ID" },
@@ -19,83 +20,32 @@ export async function PUT(
       );
     }
 
-    const body = await request.json();
-
-    const { name, description, price, weight, image, stock } = body;
-
-    if (
-      typeof name !== "string" ||
-      !name.trim() ||
-      typeof description !== "string" ||
-      !description.trim() ||
-      typeof price !== "number" ||
-      !Number.isFinite(price) ||
-      price <= 0 ||
-      !["5kg", "10kg", "25kg", "50kg"].includes(weight) ||
-      typeof image !== "string" ||
-      !image.trim() ||
-      !Number.isInteger(stock) ||
-      stock < 0
-    ) {
-      return Response.json(
-        { message: "Invalid product information" },
-        { status: 400 }
-      );
-    }
-
-    const product = await prisma.product.update({
-      where: { id },
-      data: {
-        name: name.trim(),
-        description: description.trim(),
-        price,
-        weight,
-        image: image.trim(),
-        stock,
+    // Fetch the product
+    const product = await prisma.product.findFirst({
+      where: {
+        id,
+        status: "APPROVED",
+        isPublished: true,
+      },
+      include: {
+        variants: true,
       },
     });
 
-    return Response.json({
-      message: "Product updated successfully",
-      product,
-    });
-  } catch (error) {
-    console.error("Update product error:", error);
-
-    return Response.json(
-      { message: "Failed to update product" },
-      { status: 500 }
-    );
-  }
-}
-
-// DELETE PRODUCT
-export async function DELETE(
-  request: Request,
-  { params }: Context
-) {
-  try {
-    const { id } = await params;
-
-    if (!/^[a-f\d]{24}$/i.test(id)) {
+    // Check whether the product exists and is published
+    if (!product) {
       return Response.json(
-        { message: "Invalid product ID" },
-        { status: 400 }
+        { message: "Product not found" },
+        { status: 404 }
       );
     }
 
-    await prisma.product.delete({
-      where: { id },
-    });
-
-    return Response.json({
-      message: "Product deleted successfully",
-    });
+    return Response.json(product);
   } catch (error) {
-    console.error("Delete product error:", error);
+    console.error("Fetch product error:", error);
 
     return Response.json(
-      { message: "Failed to delete product" },
+      { message: "Failed to fetch product" },
       { status: 500 }
     );
   }

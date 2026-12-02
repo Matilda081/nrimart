@@ -1,8 +1,16 @@
 import prisma from "@/lib/prisma";
 
+// GET ALL PUBLISHED PRODUCTS FOR THE STOREFRONT
 export async function GET() {
   try {
     const products = await prisma.product.findMany({
+      where: {
+        status: "APPROVED",
+        isPublished: true,
+      },
+      include: {
+        variants: true,
+      },
       orderBy: {
         createdAt: "desc",
       },
@@ -19,65 +27,12 @@ export async function GET() {
   }
 }
 
-export async function POST(request: Request) {
-  try {
-    const body = await request.json();
-
-    const {
-      name,
-      description,
-      price,
-      weight,
-      image,
-      stock,
-    } = body;
-
-    // Validate product information
-    if (
-      typeof name !== "string" ||
-      !name.trim() ||
-      typeof description !== "string" ||
-      !description.trim() ||
-      typeof price !== "number" ||
-      !Number.isFinite(price) ||
-      price <= 0 ||
-      !["5kg", "10kg", "25kg", "50kg"].includes(weight) ||
-      typeof image !== "string" ||
-      !image.trim() ||
-      !Number.isInteger(stock) ||
-      stock < 0
-    ) {
-      return Response.json(
-        { message: "Please provide valid product information" },
-        { status: 400 }
-      );
-    }
-
-    // Save product in MongoDB
-    const product = await prisma.product.create({
-      data: {
-        name: name.trim(),
-        description: description.trim(),
-        price,
-        weight,
-        image: image.trim(),
-        stock,
-      },
-    });
-
-    return Response.json(
-      {
-        message: "Product created successfully",
-        product,
-      },
-      { status: 201 }
-    );
-  } catch (error) {
-    console.error("Create product error:", error);
-
-    return Response.json(
-      { message: "Failed to create product" },
-      { status: 500 }
-    );
-  }
+// PRODUCT CREATION IS HANDLED BY THE ADMIN API
+export async function POST() {
+  return Response.json(
+    {
+      message: "Product creation is not available through this endpoint.",
+    },
+    { status: 405 }
+  );
 }
