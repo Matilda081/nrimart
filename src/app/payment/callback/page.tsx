@@ -23,16 +23,18 @@ function PaymentCallbackContent() {
     hasVerified.current = true;
 
     async function verifyPayment() {
-      // 1. CHECK FLUTTERWAVE RESPONSE
-      if (status !== "successful") {
+      // Flutterwave can return "completed" for bank transfers.
+      if (
+        status !== "successful" &&
+        status !== "completed"
+      ) {
         setMessage(
-          "Your payment was not completed. You can return to your account and try again."
+          "Your payment was not completed. Please contact support if money was deducted."
         );
         setPaymentStatus("failed");
         return;
       }
 
-      // 2. CHECK TRANSACTION DETAILS
       if (!transactionId || !txRef) {
         setMessage(
           "Payment details are missing. Please contact NriMart support."
@@ -42,7 +44,6 @@ function PaymentCallbackContent() {
       }
 
       try {
-        // 3. SEND DETAILS TO OUR VERIFICATION API
         const response = await fetch("/api/payments/verify", {
           method: "POST",
           headers: {
@@ -56,8 +57,9 @@ function PaymentCallbackContent() {
 
         const result = await response.json();
 
-        // 4. CHECK VERIFICATION RESULT
         if (!response.ok) {
+          console.error("PAYMENT VERIFICATION FAILED:", result);
+
           setMessage(
             result.message || "We could not verify your payment."
           );
@@ -65,7 +67,6 @@ function PaymentCallbackContent() {
           return;
         }
 
-        // 5. PAYMENT SUCCESSFUL
         setMessage(
           "Your payment was successful! Your order has been confirmed."
         );
